@@ -34,6 +34,19 @@ public partial class MainWindow : Window
 
     private System.Windows.Forms.NotifyIcon? _tray;
     private IntPtr _lastIconHandle = IntPtr.Zero;
+    private System.Drawing.Icon? _lastIcon;
+
+    // 托盘绘制资源：不可变，进程内复用，避免每秒重建 GDI 对象
+    private static readonly System.Drawing.Font TrayFont =
+        new("Segoe UI", 5.5f, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point);
+    private static readonly System.Drawing.SolidBrush TrayDownBrush =
+        new(System.Drawing.Color.FromArgb(0x6F, 0xD0, 0xFF));
+    private static readonly System.Drawing.SolidBrush TrayUpBrush =
+        new(System.Drawing.Color.FromArgb(0xFF, 0xA0, 0x7A));
+
+    // 托盘上次绘制的短文本，相同则跳过整次重绘
+    private string _lastDownShort = "";
+    private string _lastUpShort = "";
 
     private static readonly string ConfigDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetSpeedMonitor");
@@ -81,6 +94,8 @@ public partial class MainWindow : Window
         }
         if (_lastIconHandle != IntPtr.Zero)
         {
+            _lastIcon?.Dispose();
+            _lastIcon = null;
             DestroyIcon(_lastIconHandle);
             _lastIconHandle = IntPtr.Zero;
         }
@@ -323,6 +338,12 @@ public partial class MainWindow : Window
     private void UpdateTrayIcon(double down, double up)
     {
         if (_tray == null) return;
+
+        // 托盘用粗粒度短文本；数字未变化则无需重绘（空闲时绝大多数 tick 走这里）
+        string ds = FormatShort(down, _useBits);
+        string us = FormatShort(up, _useBits);
+        if (ds == _lastDownShort && us == _lastUpShort) return;
+
         try
         {
             using var bmp = new System.Drawing.Bitmap(16, 16);
@@ -331,18 +352,22 @@ public partial class MainWindow : Window
                 g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                 g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
                 g.Clear(System.Drawing.Color.Transparent);
-                using var font = new System.Drawing.Font("Segoe UI", 5.5f,
-                    System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point);
-                using var downBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0x6F, 0xD0, 0xFF));
-                using var upBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0xFF, 0xA0, 0x7A));
-                g.DrawString(FormatShort(down, _useBits), font, downBrush, -2f, -2f);
-                g.DrawString(FormatShort(up, _useBits), font, upBrush, -2f, 6f);
+                g.DrawString(ds, TrayFont, TrayDownBrush, -2f, -2f);
+                g.DrawString(us, TrayFont, TrayUpBrush, -2f, 6f);
             }
 
             IntPtr hIcon = bmp.GetHicon();
-            _tray.Icon = System.Drawing.Icon.FromHandle(hIcon);
+            var newIcon = System.Drawing.Icon.FromHandle(hIcon);
+            _tray.Icon = newIcon;
+
+            // 释放上一帧：先托管包装、再原生句柄
+            _lastIcon?.Dispose();
             if (_lastIconHandle != IntPtr.Zero) DestroyIcon(_lastIconHandle);
+            _lastIcon = newIcon;
             _lastIconHandle = hIcon;
+
+            _lastDownShort = ds;
+            _lastUpShort = us;
         }
         catch
         {
