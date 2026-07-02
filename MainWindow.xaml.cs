@@ -32,6 +32,12 @@ public partial class MainWindow : Window
     private bool _useBits;
     private bool _hasSavedPosition;
 
+    // 网卡列表缓存：仅在网络变化或兜底周期到达时重建，避免每秒枚举整个网络栈
+    private NetworkInterface[] _cachedNics = Array.Empty<NetworkInterface>();
+    private volatile bool _nicCacheDirty = true;
+    private int _ticksSinceNicRefresh;
+    private const int NicRefreshTicks = 30; // 兜底：至少每 30 秒重建一次，兜住漏掉的变更事件
+
     private System.Windows.Forms.NotifyIcon? _tray;
     private IntPtr _lastIconHandle = IntPtr.Zero;
     private System.Drawing.Icon? _lastIcon;
@@ -75,6 +81,10 @@ public partial class MainWindow : Window
 
         InitTray();
 
+        // 网络地址/可用性变化时标记缓存失效，下一 tick 重建网卡列表
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;
+
         (_lastRx, _lastTx) = ReadCounters();
         _lastTick = DateTime.Now;
 
@@ -85,6 +95,8 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _timer.Stop();
+        NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+        NetworkChange.NetworkAvailabilityChanged -= OnNetworkAvailabilityChanged;
         SaveConfig();
         if (_tray != null)
         {
@@ -128,11 +140,13 @@ public partial class MainWindow : Window
     /// <summary>累计读取所选网卡（或全部活动网卡）的收发字节数。</summary>
     private (long rx, long tx) ReadCounters()
     {
+        // 网络变化或兜底周期到达时才重建网卡列表；平时复用缓存实例读实时计数
+        if (_nicCacheDirty || _ticksSinceNicRefresh++ >= NicRefreshTicks)
+            RefreshNicCache();
+
         long rx = 0, tx = 0;
-        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (var ni in _cachedNics)
         {
-            if (ni.OperationalStatus != OperationalStatus.Up) continue;
-            if (ni.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
             if (_selectedInterface != AllInterfaces && ni.Id != _selectedInterface) continue;
             try
             {
@@ -147,6 +161,29 @@ public partial class MainWindow : Window
         }
         return (rx, tx);
     }
+
+    /// <summary>重建活动网卡快照（排除回环与隧道）。缓存实例上的 GetIPStatistics() 仍返回实时数据。</summary>
+    private void RefreshNicCache()
+    {
+        try
+        {
+            _cachedNics = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up
+                            && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                            && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
+                .ToArray();
+        }
+        catch
+        {
+            _cachedNics = Array.Empty<NetworkInterface>();
+        }
+        _nicCacheDirty = false;
+        _ticksSinceNicRefresh = 0;
+    }
+
+    // 事件在线程池线程触发；仅置 volatile 标志，实际重建延到 UI 线程的下一 tick
+    private void OnNetworkAddressChanged(object? sender, EventArgs e) => _nicCacheDirty = true;
+    private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e) => _nicCacheDirty = true;
 
     // ---------- 单位换算 ----------
 
