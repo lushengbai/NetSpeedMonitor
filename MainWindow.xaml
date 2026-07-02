@@ -13,6 +13,7 @@
         <ContextMenu>
             <MenuItem x:Name="InterfaceMenu" Header="网络接口" />
             <MenuItem x:Name="BitsItem" Header="以比特显示 (Mbps)" IsCheckable="True" Click="BitsItem_Click" />
+            <MenuItem x:Name="ChartItem" Header="显示曲线图" IsCheckable="True" Click="ChartItem_Click" />
             <Separator />
             <MenuItem x:Name="LockItem" Header="锁定位置" IsCheckable="True" Click="LockItem_Click" />
             <MenuItem x:Name="StartupItem" Header="开机自启动" IsCheckable="True" Click="StartupItem_Click" />
@@ -55,7 +56,7 @@
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,2,0,0" />
             </Grid>
 
-            <Border Height="30" Margin="0,7,0,0" CornerRadius="4" Background="#22FFFFFF" ClipToBounds="True">
+            <Border x:Name="ChartBox" Height="30" Margin="0,7,0,0" CornerRadius="4" Background="#22FFFFFF" ClipToBounds="True">
                 <Canvas x:Name="ChartCanvas" SizeChanged="ChartCanvas_SizeChanged">
                     <Polyline x:Name="DownLine" Stroke="#4FC3F7" StrokeThickness="1.4" StrokeLineJoin="Round" />
                     <Polyline x:Name="UpLine" Stroke="#FF8A65" StrokeThickness="1.4" StrokeLineJoin="Round" />

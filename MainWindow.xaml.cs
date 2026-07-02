@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private string _selectedInterface = AllInterfaces;
     private bool _locked;
     private bool _useBits;
+    private bool _showChart = true;
     private bool _hasSavedPosition;
 
     // 网卡列表缓存：仅在网络变化或兜底周期到达时重建，避免每秒枚举整个网络栈
@@ -78,6 +79,8 @@ public partial class MainWindow : Window
         StartupItem.IsChecked = IsStartupEnabled();
         LockItem.IsChecked = _locked;
         BitsItem.IsChecked = _useBits;
+        ChartItem.IsChecked = _showChart;
+        ApplyChartVisibility();
 
         InitTray();
 
@@ -128,8 +131,11 @@ public partial class MainWindow : Window
         DownText.Text = Format(down);
         UpText.Text = Format(up);
 
-        PushHistory(down, up);
-        UpdateChart();
+        if (_showChart)
+        {
+            PushHistory(down, up);
+            UpdateChart();
+        }
         UpdateTrayIcon(down, up);
 
         _lastRx = rx;
@@ -331,6 +337,26 @@ public partial class MainWindow : Window
         SaveConfig();
     }
 
+    private void ChartItem_Click(object sender, RoutedEventArgs e)
+    {
+        _showChart = ChartItem.IsChecked;
+        if (_showChart)
+        {
+            // 关闭期间未采样，重开时清空旧数据，曲线从当前时刻重新填充
+            _downHist.Clear();
+            _upHist.Clear();
+            DownLine.Points = new PointCollection();
+            UpLine.Points = new PointCollection();
+        }
+        ApplyChartVisibility();
+        SaveConfig();
+    }
+
+    private void ApplyChartVisibility()
+    {
+        ChartBox.Visibility = _showChart ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void ExitItem_Click(object sender, RoutedEventArgs e) => Close();
 
     // ---------- 托盘图标 ----------
@@ -476,6 +502,9 @@ public partial class MainWindow : Window
                     case "Bits":
                         _useBits = val == "1";
                         break;
+                    case "Chart":
+                        _showChart = val == "1";
+                        break;
                 }
             }
         }
@@ -494,6 +523,7 @@ public partial class MainWindow : Window
                 $"Interface={_selectedInterface}",
                 $"Locked={(_locked ? "1" : "0")}",
                 $"Bits={(_useBits ? "1" : "0")}",
+                $"Chart={(_showChart ? "1" : "0")}",
             });
         }
         catch { /* 忽略写入失败 */ }
